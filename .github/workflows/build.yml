@@ -1,7 +1,7 @@
 
 name: ScanPro APK Build
 
-on:
+'on':
   workflow_dispatch:
 
 jobs:
