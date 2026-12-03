@@ -1,16 +1,16 @@
 
-name: ScanPro Android Build
+name: ScanPro APK Build
 
 on:
   workflow_dispatch:
 
 jobs:
   build:
-    name: Build APK and AAB
+    name: Build ScanPro APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout Source
         uses: actions/checkout@v4
 
       - name: Setup Node.js
@@ -19,18 +19,28 @@ jobs:
           node-version: 20
           cache: npm
 
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
       - name: Install Dependencies
         run: npm install
 
-      - name: Setup Expo and EAS
-        uses: expo/expo-github-action@v8
+      - name: Generate Android Project
+        run: npx expo prebuild --platform android --non-interactive
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload ScanPro APK
+        uses: actions/upload-artifact@v4
         with:
-          eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
-
-      - name: Build Android APK
-        run: eas build --platform android --profile preview --non-interactive
-
-      - name: Build Android AAB
-        run: eas build --platform android --profile production --non-interactive
+          name: ScanPro-Test-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
 
