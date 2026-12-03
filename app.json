@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "name": "ScanPro",
+    "slug": "scanpro",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "android": {
+      "package": "com.scanpro.global",
+      "versionCode": 1,
+      "permissions": [
+        "CAMERA",
+        "READ_MEDIA_IMAGES"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan QR codes and barcodes with your camera."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose an image to scan a QR code or barcode."
+        }
+      ]
+    ],
+    "extra": {
+      "monetization": {
+        "monthlyProductId": "scanpro_premium_monthly",
+        "yearlyProductId": "scanpro_premium_yearly",
+        "lifetimeProductId": "scanpro_premium_lifetime",
+        "admobAppId": "REPLACE_WITH_ADMOB_APP_ID"
+      }
+    }
+  }
+}
