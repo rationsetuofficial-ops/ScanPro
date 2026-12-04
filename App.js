@@ -1,13 +1,16 @@
+
+
 import React, { useEffect, useRef, useState } from "react";
 import {
   Alert, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text,
-  TouchableOpacity, View, Linking, Platform
+  TouchableOpacity, View, Linking, Share
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { CameraView, Camera } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
+import * as Clipboard from "expo-clipboard";
 
 const HISTORY_KEY = "scanpro.history.v1";
 const PREMIUM_KEY = "scanpro.premium.v1";
@@ -55,21 +58,30 @@ export default function App() {
     const result = await Camera.requestCameraPermissionsAsync();
     setPermission(result.status === "granted");
     if (result.status === "granted") setScreen("scanner");
-    else Alert.alert(t("Camera permission needed", "कैमरा अनुमति चाहिए"),
-      t("Allow camera access to scan codes.", "स्कैन करने के लिए कैमरा अनुमति दें।"));
+    else Alert.alert(
+      t("Camera permission needed", "कैमरा अनुमति चाहिए"),
+      t("Allow camera access to scan codes.", "स्कैन करने के लिए कैमरा अनुमति दें।")
+    );
   };
 
   const addResult = async (data, type = "unknown") => {
     const value = String(data || "").trim();
     if (!value) return;
     const now = Date.now();
-    if (lastScanRef.current.value === value && now - lastScanRef.current.at < 1800) return;
+    if (
+      lastScanRef.current.value === value &&
+      now - lastScanRef.current.at < 1800
+    ) return;
+
     lastScanRef.current = { value, at: now };
 
     const item = {
       id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
-      value, type, createdAt: new Date(now).toISOString()
+      value,
+      type,
+      createdAt: new Date(now).toISOString()
     };
+
     const next = [item, ...history];
     const capped = premium ? next : next.slice(0, FREE_HISTORY_LIMIT);
     await saveHistory(capped);
@@ -78,98 +90,191 @@ export default function App() {
   };
 
   const scanGallery = async () => {
-    const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    const permissionResult =
+      await ImagePicker.requestMediaLibraryPermissionsAsync();
+
     if (!permissionResult.granted) {
-      Alert.alert(t("Gallery permission needed", "गैलरी अनुमति चाहिए"),
-        t("Allow photo access to scan an image.", "फोटो स्कैन करने के लिए अनुमति दें।"));
+      Alert.alert(
+        t("Gallery permission needed", "गैलरी अनुमति चाहिए"),
+        t("Allow photo access to scan an image.", "फोटो स्कैन करने के लिए अनुमति दें।")
+      );
       return;
     }
+
     const picked = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"], quality: 1
+      mediaTypes: ["images"],
+      quality: 1
     });
+
     if (picked.canceled || !picked.assets?.[0]?.uri) return;
+
     try {
-      const results = await Camera.scanFromURLAsync(picked.assets[0].uri, FORMATS);
+      const results = await Camera.scanFromURLAsync(
+        picked.assets[0].uri,
+        FORMATS
+      );
+
       if (!results.length) {
-        Alert.alert(t("No code found", "कोई कोड नहीं मिला"),
-          t("Try a clearer image with the code fully visible.", "कोड साफ और पूरा दिखने वाली फोटो चुनें।"));
+        Alert.alert(
+          t("No code found", "कोई कोड नहीं मिला"),
+          t("Try a clearer image with the code fully visible.", "कोड साफ और पूरा दिखने वाली फोटो चुनें।")
+        );
         return;
       }
+
       await addResult(results[0].data, results[0].type || "image");
     } catch (e) {
-      Alert.alert(t("Could not scan image", "फोटो स्कैन नहीं हो सकी"), String(e?.message || e));
+      Alert.alert(
+        t("Could not scan image", "फोटो स्कैन नहीं हो सकी"),
+        String(e?.message || e)
+      );
     }
   };
 
+  // COPY: वास्तविक Clipboard सुविधा
   const copyResult = async (value) => {
-    // Clipboard support is intentionally isolated; install expo-clipboard when enabling this action.
-    Alert.alert(t("Copy", "कॉपी"), value);
+    try {
+      await Clipboard.setStringAsync(String(value ?? ""));
+      Alert.alert(
+        t("Copied", "कॉपी हो गया"),
+        t("Scan result copied to clipboard.", "स्कैन रिजल्ट क्लिपबोर्ड में कॉपी हो गया।")
+      );
+    } catch (error) {
+      Alert.alert(
+        t("Copy failed", "कॉपी नहीं हुआ"),
+        String(error?.message || error)
+      );
+    }
   };
 
+  // SHARE: Android का असली Native Share Menu
   const shareResult = async (value) => {
-    try { await Sharing.shareAsync(value, { mimeType: "text/plain", dialogTitle: t("Share scan result", "स्कैन रिजल्ट शेयर करें") }); }
-    catch { Alert.alert(t("Share result", "रिजल्ट शेयर करें"), value); }
+    try {
+      await Share.share(
+        {
+          message: String(value ?? ""),
+          title: t("Scan result", "स्कैन रिजल्ट")
+        },
+        {
+          dialogTitle: t("Share scan result", "स्कैन रिजल्ट शेयर करें")
+        }
+      );
+    } catch (error) {
+      Alert.alert(
+        t("Share failed", "शेयर नहीं हुआ"),
+        String(error?.message || error)
+      );
+    }
   };
 
   const openResult = (value) => {
     if (!isWebLink(value)) {
-      Alert.alert(t("Not a web link", "यह वेब लिंक नहीं है"), value);
+      Alert.alert(
+        t("Not a web link", "यह वेब लिंक नहीं है"),
+        value
+      );
       return;
     }
-    Alert.alert(t("Open website?", "वेबसाइट खोलें?"),
-      t("Only open links you trust. ScanPro cannot guarantee that a website is safe.", "केवल भरोसेमंद लिंक खोलें। ScanPro किसी वेबसाइट की सुरक्षा की गारंटी नहीं देता।"),
+
+    Alert.alert(
+      t("Open website?", "वेबसाइट खोलें?"),
+      t(
+        "Only open links you trust. ScanPro cannot guarantee that a website is safe.",
+        "केवल भरोसेमंद लिंक खोलें। ScanPro किसी वेबसाइट की सुरक्षा की गारंटी नहीं देता।"
+      ),
       [
         { text: t("Cancel", "रद्द करें"), style: "cancel" },
-        { text: t("Open", "खोलें"), onPress: () => Linking.openURL(value).catch(() => {}) }
-      ]);
+        {
+          text: t("Open", "खोलें"),
+          onPress: () => Linking.openURL(value).catch(() => {})
+        }
+      ]
+    );
   };
 
   const exportCsv = async () => {
     if (!premium) {
-      Alert.alert(t("Premium feature", "प्रीमियम सुविधा"),
-        t("CSV export is available with ScanPro Premium.", "CSV एक्सपोर्ट ScanPro Premium में उपलब्ध है।"));
+      Alert.alert(
+        t("Premium feature", "प्रीमियम सुविधा"),
+        t("CSV export is available with ScanPro Premium.", "CSV एक्सपोर्ट ScanPro Premium में उपलब्ध है।")
+      );
       return;
     }
+
     const quote = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const csv = ["Date,Type,Value", ...history.map(x =>
-      [quote(x.createdAt), quote(x.type), quote(x.value)].join(",")
-    )].join("\n");
+
+    const csv = [
+      "Date,Type,Value",
+      ...history.map(x =>
+        [quote(x.createdAt), quote(x.type), quote(x.value)].join(",")
+      )
+    ].join("\n");
+
     const uri = FileSystem.cacheDirectory + "scanpro-history.csv";
-    await FileSystem.writeAsStringAsync(uri, csv, { encoding: FileSystem.EncodingType.UTF8 });
-    if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: "text/csv" });
-    else Alert.alert(t("Export ready", "एक्सपोर्ट तैयार"), uri);
+
+    await FileSystem.writeAsStringAsync(uri, csv, {
+      encoding: FileSystem.EncodingType.UTF8
+    });
+
+    if (await Sharing.isAvailableAsync()) {
+      await Sharing.shareAsync(uri, { mimeType: "text/csv" });
+    } else {
+      Alert.alert(t("Export ready", "एक्सपोर्ट तैयार"), uri);
+    }
   };
 
   const clearHistory = () => Alert.alert(
     t("Clear scan history?", "स्कैन हिस्ट्री मिटाएँ?"),
     t("This removes saved scans from this phone.", "इस फोन से सेव स्कैन हट जाएँगे।"),
-    [{ text: t("Cancel", "रद्द करें"), style: "cancel" },
-     { text: t("Clear", "मिटाएँ"), style: "destructive", onPress: () => saveHistory([]) }]
+    [
+      { text: t("Cancel", "रद्द करें"), style: "cancel" },
+      {
+        text: t("Clear", "मिटाएँ"),
+        style: "destructive",
+        onPress: () => saveHistory([])
+      }
+    ]
   );
 
-  const toggleLanguage = () => setLanguage(v => v === "en" ? "hi" : "en");
+  const toggleLanguage = () =>
+    setLanguage(v => v === "en" ? "hi" : "en");
 
   const Header = ({ title }) => (
     <View style={styles.header}>
-      <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.back}>‹</Text></TouchableOpacity>
+      <TouchableOpacity onPress={() => setScreen("home")}>
+        <Text style={styles.back}>‹</Text>
+      </TouchableOpacity>
       <Text style={styles.headerTitle}>{title}</Text>
-      <TouchableOpacity onPress={toggleLanguage}><Text style={styles.lang}>{hi ? "EN" : "हिं"}</Text></TouchableOpacity>
+      <TouchableOpacity onPress={toggleLanguage}>
+        <Text style={styles.lang}>{hi ? "EN" : "हिं"}</Text>
+      </TouchableOpacity>
     </View>
   );
 
   const Action = ({ title, subtitle, onPress, accent = false }) => (
-    <TouchableOpacity style={[styles.action, accent && styles.actionAccent]} onPress={onPress}>
-      <Text style={[styles.actionTitle, accent && styles.white]}>{title}</Text>
-      {!!subtitle && <Text style={[styles.actionSub, accent && styles.whiteMuted]}>{subtitle}</Text>}
+    <TouchableOpacity
+      style={[styles.action, accent && styles.actionAccent]}
+      onPress={onPress}
+    >
+      <Text style={[styles.actionTitle, accent && styles.white]}>
+        {title}
+      </Text>
+      {!!subtitle && (
+        <Text style={[styles.actionSub, accent && styles.whiteMuted]}>
+          {subtitle}
+        </Text>
+      )}
     </TouchableOpacity>
   );
 
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="dark-content" backgroundColor="#F5F8FF" />
+
       {screen === "scanner" ? (
         <View style={styles.scannerScreen}>
           <Header title={t("Scan code", "कोड स्कैन करें")} />
+
           <View style={styles.cameraWrap}>
             <CameraView
               style={StyleSheet.absoluteFill}
@@ -179,73 +284,225 @@ export default function App() {
             />
             <View pointerEvents="none" style={styles.scanFrame} />
           </View>
-          <Text style={styles.hint}>{t("Point your camera at a QR code or barcode.", "कैमरा QR कोड या बारकोड की ओर रखें।")}</Text>
-          <TouchableOpacity style={styles.secondaryBtn} onPress={() => setBulkMode(v => !v)}>
-            <Text style={styles.secondaryText}>{bulkMode ? t("Bulk mode: ON", "बल्क मोड: चालू") : t("Enable bulk scanning", "बल्क स्कैनिंग चालू करें")}</Text>
+
+          <Text style={styles.hint}>
+            {t(
+              "Point your camera at a QR code or barcode.",
+              "कैमरा QR कोड या बारकोड की ओर रखें।"
+            )}
+          </Text>
+
+          <TouchableOpacity
+            style={styles.secondaryBtn}
+            onPress={() => setBulkMode(v => !v)}
+          >
+            <Text style={styles.secondaryText}>
+              {bulkMode
+                ? t("Bulk mode: ON", "बल्क मोड: चालू")
+                : t("Enable bulk scanning", "बल्क स्कैनिंग चालू करें")}
+            </Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.textBtn} onPress={() => setScreen("home")}><Text style={styles.link}>{t("Done", "पूरा हुआ")}</Text></TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.textBtn}
+            onPress={() => setScreen("home")}
+          >
+            <Text style={styles.link}>{t("Done", "पूरा हुआ")}</Text>
+          </TouchableOpacity>
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.content}>
+
           {screen === "home" && <>
             <View style={styles.topline}>
-              <View><Text style={styles.brand}>ScanPro</Text><Text style={styles.tagline}>{t("Scan Fast. Scan Smart.", "तेज़ स्कैन। स्मार्ट स्कैन।")}</Text></View>
-              <TouchableOpacity onPress={toggleLanguage} style={styles.languagePill}><Text style={styles.languageText}>{hi ? "EN" : "हिंदी"}</Text></TouchableOpacity>
+              <View>
+                <Text style={styles.brand}>ScanPro</Text>
+                <Text style={styles.tagline}>
+                  {t("Scan Fast. Scan Smart.", "तेज़ स्कैन। स्मार्ट स्कैन।")}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={toggleLanguage}
+                style={styles.languagePill}
+              >
+                <Text style={styles.languageText}>
+                  {hi ? "EN" : "हिंदी"}
+                </Text>
+              </TouchableOpacity>
             </View>
+
             <View style={styles.hero}>
               <Text style={styles.heroIcon}>▦</Text>
-              <Text style={styles.heroTitle}>{t("One scanner for everyday", "हर दिन के लिए एक स्कैनर")}</Text>
-              <Text style={styles.heroSub}>{t("QR codes, barcodes and saved images — fast and offline.", "QR कोड, बारकोड और फोटो — तेज़ और ऑफलाइन।")}</Text>
-              <TouchableOpacity style={styles.primaryBtn} onPress={requestCamera}><Text style={styles.primaryText}>{t("Start scanning", "स्कैन शुरू करें")}</Text></TouchableOpacity>
+              <Text style={styles.heroTitle}>
+                {t("One scanner for everyday", "हर दिन के लिए एक स्कैनर")}
+              </Text>
+              <Text style={styles.heroSub}>
+                {t(
+                  "QR codes, barcodes and saved images — fast and offline.",
+                  "QR कोड, बारकोड और फोटो — तेज़ और ऑफलाइन।"
+                )}
+              </Text>
+              <TouchableOpacity
+                style={styles.primaryBtn}
+                onPress={requestCamera}
+              >
+                <Text style={styles.primaryText}>
+                  {t("Start scanning", "स्कैन शुरू करें")}
+                </Text>
+              </TouchableOpacity>
             </View>
+
             <View style={styles.grid}>
-              <Action title={t("Scan from gallery", "गैलरी से स्कैन")} subtitle={t("Use an existing image", "पहले से मौजूद फोटो")} onPress={scanGallery} />
-              <Action title={t("Scan history", "स्कैन हिस्ट्री")} subtitle={`${history.length} ${t("saved scans", "सेव स्कैन")}`} onPress={() => setScreen("history")} />
+              <Action
+                title={t("Scan from gallery", "गैलरी से स्कैन")}
+                subtitle={t("Use an existing image", "पहले से मौजूद फोटो")}
+                onPress={scanGallery}
+              />
+              <Action
+                title={t("Scan history", "स्कैन हिस्ट्री")}
+                subtitle={`${history.length} ${t("saved scans", "सेव स्कैन")}`}
+                onPress={() => setScreen("history")}
+              />
             </View>
-            <Action title={t("ScanPro Premium", "ScanPro प्रीमियम")} subtitle={t("Ad-free • Unlimited history • CSV export", "विज्ञापन-मुक्त • अनलिमिटेड हिस्ट्री • CSV")} onPress={() => setScreen("premium")} accent />
-            <Text style={styles.privacy}>{t("Your scan history stays on this device. No account or server required.", "आपकी स्कैन हिस्ट्री इसी फोन में रहती है। अकाउंट या सर्वर जरूरी नहीं।")}</Text>
+
+            <Action
+              title={t("ScanPro Premium", "ScanPro प्रीमियम")}
+              subtitle={t(
+                "Ad-free • Unlimited history • CSV export",
+                "विज्ञापन-मुक्त • अनलिमिटेड हिस्ट्री • CSV"
+              )}
+              onPress={() => setScreen("premium")}
+              accent
+            />
+
+            <Text style={styles.privacy}>
+              {t(
+                "Your scan history stays on this device. No account or server required.",
+                "आपकी स्कैन हिस्ट्री इसी फोन में रहती है। अकाउंट या सर्वर जरूरी नहीं।"
+              )}
+            </Text>
           </>}
+
           {screen === "history" && <>
             <Header title={t("Scan history", "स्कैन हिस्ट्री")} />
+
             <View style={styles.row}>
-              <TouchableOpacity onPress={exportCsv}><Text style={styles.link}>{t("Export CSV", "CSV एक्सपोर्ट")}</Text></TouchableOpacity>
-              <TouchableOpacity onPress={clearHistory}><Text style={styles.danger}>{t("Clear all", "सब मिटाएँ")}</Text></TouchableOpacity>
+              <TouchableOpacity onPress={exportCsv}>
+                <Text style={styles.link}>{t("Export CSV", "CSV एक्सपोर्ट")}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={clearHistory}>
+                <Text style={styles.danger}>{t("Clear all", "सब मिटाएँ")}</Text>
+              </TouchableOpacity>
             </View>
-            {history.length === 0 ? <Text style={styles.empty}>{t("No scans yet.", "अभी कोई स्कैन नहीं है।")}</Text> :
-              history.map(item => <View key={item.id} style={styles.historyItem}>
-                <Text style={styles.historyType}>{String(item.type).toUpperCase()} · {dateLabel(item.createdAt)}</Text>
-                <Text selectable style={styles.historyValue}>{item.value}</Text>
+
+            {history.length === 0 ? (
+              <Text style={styles.empty}>
+                {t("No scans yet.", "अभी कोई स्कैन नहीं है।")}
+              </Text>
+            ) : history.map(item => (
+              <View key={item.id} style={styles.historyItem}>
+                <Text style={styles.historyType}>
+                  {String(item.type).toUpperCase()} · {dateLabel(item.createdAt)}
+                </Text>
+                <Text selectable style={styles.historyValue}>
+                  {item.value}
+                </Text>
                 <View style={styles.row}>
-                  <TouchableOpacity onPress={() => copyResult(item.value)}><Text style={styles.link}>{t("Copy", "कॉपी")}</Text></TouchableOpacity>
-                  <TouchableOpacity onPress={() => shareResult(item.value)}><Text style={styles.link}>{t("Share", "शेयर")}</Text></TouchableOpacity>
-                  {isWebLink(item.value) && <TouchableOpacity onPress={() => openResult(item.value)}><Text style={styles.link}>{t("Open", "खोलें")}</Text></TouchableOpacity>}
+                  <TouchableOpacity onPress={() => copyResult(item.value)}>
+                    <Text style={styles.link}>{t("Copy", "कॉपी")}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => shareResult(item.value)}>
+                    <Text style={styles.link}>{t("Share", "शेयर")}</Text>
+                  </TouchableOpacity>
+                  {isWebLink(item.value) && (
+                    <TouchableOpacity onPress={() => openResult(item.value)}>
+                      <Text style={styles.link}>{t("Open", "खोलें")}</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
-              </View>)}
+              </View>
+            ))}
           </>}
+
           {screen === "result" && lastResult && <>
             <Header title={t("Scan result", "स्कैन रिजल्ट")} />
+
             <View style={styles.resultCard}>
-              <Text style={styles.resultLabel}>{String(lastResult.type).toUpperCase()}</Text>
-              <Text selectable style={styles.resultValue}>{lastResult.value}</Text>
+              <Text style={styles.resultLabel}>
+                {String(lastResult.type).toUpperCase()}
+              </Text>
+              <Text selectable style={styles.resultValue}>
+                {lastResult.value}
+              </Text>
+
               <View style={styles.grid}>
-                <Action title={t("Copy", "कॉपी")} onPress={() => copyResult(lastResult.value)} />
-                <Action title={t("Share", "शेयर")} onPress={() => shareResult(lastResult.value)} />
+                <Action
+                  title={t("Copy", "कॉपी")}
+                  onPress={() => copyResult(lastResult.value)}
+                />
+                <Action
+                  title={t("Share", "शेयर")}
+                  onPress={() => shareResult(lastResult.value)}
+                />
               </View>
-              {isWebLink(lastResult.value) && <TouchableOpacity style={styles.primaryBtn} onPress={() => openResult(lastResult.value)}><Text style={styles.primaryText}>{t("Open link safely", "लिंक सावधानी से खोलें")}</Text></TouchableOpacity>}
-              <TouchableOpacity style={styles.secondaryBtn} onPress={() => setScreen("scanner")}><Text style={styles.secondaryText}>{t("Scan next", "अगला स्कैन")}</Text></TouchableOpacity>
+
+              {isWebLink(lastResult.value) && (
+                <TouchableOpacity
+                  style={styles.primaryBtn}
+                  onPress={() => openResult(lastResult.value)}
+                >
+                  <Text style={styles.primaryText}>
+                    {t("Open link safely", "लिंक सावधानी से खोलें")}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity
+                style={styles.secondaryBtn}
+                onPress={() => setScreen("scanner")}
+              >
+                <Text style={styles.secondaryText}>
+                  {t("Scan next", "अगला स्कैन")}
+                </Text>
+              </TouchableOpacity>
             </View>
           </>}
+
           {screen === "premium" && <>
             <Header title={t("ScanPro Premium", "ScanPro प्रीमियम")} />
+
             <View style={styles.hero}>
               <Text style={styles.heroIcon}>✦</Text>
-              <Text style={styles.heroTitle}>{t("Unlock more", "और सुविधाएँ पाएँ")}</Text>
-              <Text style={styles.heroSub}>{t("No ads, unlimited history, bulk scanning and CSV export.", "विज्ञापन नहीं, अनलिमिटेड हिस्ट्री, बल्क स्कैनिंग और CSV एक्सपोर्ट।")}</Text>
+              <Text style={styles.heroTitle}>
+                {t("Unlock more", "और सुविधाएँ पाएँ")}
+              </Text>
+              <Text style={styles.heroSub}>
+                {t(
+                  "No ads, unlimited history, bulk scanning and CSV export.",
+                  "विज्ञापन नहीं, अनलिमिटेड हिस्ट्री, बल्क स्कैनिंग और CSV एक्सपोर्ट।"
+                )}
+              </Text>
             </View>
-            <View style={styles.priceCard}><Text style={styles.price}>₹49 / month</Text><Text style={styles.muted}>Monthly</Text></View>
-            <View style={styles.priceCard}><Text style={styles.price}>₹199 / year</Text><Text style={styles.muted}>Yearly</Text></View>
-            <View style={styles.priceCard}><Text style={styles.price}>₹299</Text><Text style={styles.muted}>Lifetime</Text></View>
-            <Text style={styles.notice}>{t("Purchases will be enabled after Google Play product IDs and billing verification are configured. Prices are proposed India base prices; local market prices must be configured in Play Console for global sales.", "Google Play उत्पाद ID और बिलिंग सत्यापन पूरा होने के बाद खरीद चालू होगी। ये भारत की प्रस्तावित मूल कीमतें हैं; वैश्विक बिक्री के लिए Play Console में स्थानीय कीमतें तय करनी होंगी।")}</Text>
+
+            <View style={styles.priceCard}>
+              <Text style={styles.price}>₹49 / month</Text>
+              <Text style={styles.muted}>Monthly</Text>
+            </View>
+            <View style={styles.priceCard}>
+              <Text style={styles.price}>₹199 / year</Text>
+              <Text style={styles.muted}>Yearly</Text>
+            </View>
+            <View style={styles.priceCard}>
+              <Text style={styles.price}>₹299</Text>
+              <Text style={styles.muted}>Lifetime</Text>
+            </View>
+
+            <Text style={styles.notice}>
+              {t(
+                "Purchases will be enabled after Google Play product IDs and billing verification are configured. Prices are proposed India base prices; local market prices must be configured in Play Console for global sales.",
+                "Google Play उत्पाद ID और बिलिंग सत्यापन पूरा होने के बाद खरीद चालू होगी। ये भारत की प्रस्तावित मूल कीमतें हैं; वैश्विक बिक्री के लिए Play Console में स्थानीय कीमतें तय करनी होंगी।"
+              )}
+            </Text>
           </>}
         </ScrollView>
       )}
@@ -256,47 +513,111 @@ export default function App() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#F5F8FF" },
   content: { padding: 20, paddingBottom: 40 },
-  topline: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 24, marginTop: 12 },
-  brand: { fontSize: 30, fontWeight: "900", color: "#123B83", letterSpacing: -0.8 },
+  topline: {
+    flexDirection: "row", alignItems: "center",
+    justifyContent: "space-between", marginBottom: 24, marginTop: 12
+  },
+  brand: {
+    fontSize: 30, fontWeight: "900", color: "#123B83", letterSpacing: -0.8
+  },
   tagline: { color: "#6D7890", marginTop: 2, fontSize: 13 },
-  languagePill: { backgroundColor: "#E5EDFC", borderRadius: 20, paddingVertical: 9, paddingHorizontal: 14 },
+  languagePill: {
+    backgroundColor: "#E5EDFC", borderRadius: 20,
+    paddingVertical: 9, paddingHorizontal: 14
+  },
   languageText: { color: "#17458F", fontWeight: "800" },
-  hero: { backgroundColor: "#174A9C", borderRadius: 24, padding: 22, alignItems: "center", marginBottom: 16 },
+  hero: {
+    backgroundColor: "#174A9C", borderRadius: 24, padding: 22,
+    alignItems: "center", marginBottom: 16
+  },
   heroIcon: { color: "#FFFFFF", fontSize: 52, fontWeight: "300" },
-  heroTitle: { color: "#FFFFFF", fontSize: 21, fontWeight: "800", textAlign: "center", marginTop: 8 },
-  heroSub: { color: "#D8E6FF", fontSize: 14, textAlign: "center", lineHeight: 21, marginTop: 8, marginBottom: 18 },
-  primaryBtn: { backgroundColor: "#FFFFFF", borderRadius: 14, paddingVertical: 14, paddingHorizontal: 22, alignItems: "center", width: "100%" },
+  heroTitle: {
+    color: "#FFFFFF", fontSize: 21, fontWeight: "800",
+    textAlign: "center", marginTop: 8
+  },
+  heroSub: {
+    color: "#D8E6FF", fontSize: 14, textAlign: "center",
+    lineHeight: 21, marginTop: 8, marginBottom: 18
+  },
+  primaryBtn: {
+    backgroundColor: "#FFFFFF", borderRadius: 14,
+    paddingVertical: 14, paddingHorizontal: 22,
+    alignItems: "center", width: "100%"
+  },
   primaryText: { color: "#174A9C", fontWeight: "900", fontSize: 16 },
   grid: { flexDirection: "row", gap: 12, marginBottom: 12 },
-  action: { flex: 1, backgroundColor: "#FFFFFF", borderRadius: 18, padding: 17, marginBottom: 12, borderWidth: 1, borderColor: "#E5EBF5" },
+  action: {
+    flex: 1, backgroundColor: "#FFFFFF", borderRadius: 18,
+    padding: 17, marginBottom: 12,
+    borderWidth: 1, borderColor: "#E5EBF5"
+  },
   actionAccent: { backgroundColor: "#102F65", borderColor: "#102F65" },
   actionTitle: { color: "#17345F", fontSize: 16, fontWeight: "800" },
   actionSub: { color: "#78859A", fontSize: 12, marginTop: 6, lineHeight: 17 },
   white: { color: "#FFFFFF" },
   whiteMuted: { color: "#D4E2FA" },
-  privacy: { color: "#7B8799", fontSize: 12, textAlign: "center", lineHeight: 18, marginTop: 12 },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 20, paddingTop: 8 },
+  privacy: {
+    color: "#7B8799", fontSize: 12, textAlign: "center",
+    lineHeight: 18, marginTop: 12
+  },
+  header: {
+    flexDirection: "row", alignItems: "center",
+    justifyContent: "space-between", marginBottom: 20, paddingTop: 8
+  },
   back: { color: "#174A9C", fontSize: 32, width: 35 },
   headerTitle: { flex: 1, color: "#17345F", fontWeight: "900", fontSize: 21 },
   lang: { color: "#174A9C", fontWeight: "800" },
   scannerScreen: { flex: 1, padding: 18 },
-  cameraWrap: { flex: 1, minHeight: 360, overflow: "hidden", borderRadius: 24, backgroundColor: "#172B49" },
-  scanFrame: { position: "absolute", width: 230, height: 230, borderWidth: 3, borderColor: "#FFFFFF", borderRadius: 22, alignSelf: "center", top: "22%" },
+  cameraWrap: {
+    flex: 1, minHeight: 360, overflow: "hidden",
+    borderRadius: 24, backgroundColor: "#172B49"
+  },
+  scanFrame: {
+    position: "absolute", width: 230, height: 230,
+    borderWidth: 3, borderColor: "#FFFFFF",
+    borderRadius: 22, alignSelf: "center", top: "22%"
+  },
   hint: { color: "#68768D", textAlign: "center", marginVertical: 14 },
-  secondaryBtn: { backgroundColor: "#E5EDFC", padding: 14, borderRadius: 14, alignItems: "center", marginTop: 10 },
+  secondaryBtn: {
+    backgroundColor: "#E5EDFC", padding: 14,
+    borderRadius: 14, alignItems: "center", marginTop: 10
+  },
   secondaryText: { color: "#174A9C", fontWeight: "800" },
   textBtn: { alignItems: "center", padding: 15 },
-  link: { color: "#1B58B5", fontWeight: "800", paddingVertical: 8, paddingRight: 16 },
+  link: {
+    color: "#1B58B5", fontWeight: "800",
+    paddingVertical: 8, paddingRight: 16
+  },
   danger: { color: "#B43A42", fontWeight: "800", paddingVertical: 8 },
-  row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
+  row: {
+    flexDirection: "row", alignItems: "center",
+    justifyContent: "space-between", marginBottom: 8
+  },
   empty: { textAlign: "center", color: "#8290A4", padding: 40 },
-  historyItem: { backgroundColor: "#FFFFFF", borderRadius: 16, padding: 15, marginBottom: 10, borderWidth: 1, borderColor: "#E5EBF5" },
-  historyType: { color: "#8190A5", fontSize: 10, fontWeight: "800", marginBottom: 7 },
+  historyItem: {
+    backgroundColor: "#FFFFFF", borderRadius: 16,
+    padding: 15, marginBottom: 10,
+    borderWidth: 1, borderColor: "#E5EBF5"
+  },
+  historyType: {
+    color: "#8190A5", fontSize: 10,
+    fontWeight: "800", marginBottom: 7
+  },
   historyValue: { color: "#18345E", fontSize: 15, lineHeight: 21 },
-  resultCard: { backgroundColor: "#FFFFFF", borderRadius: 22, padding: 20, borderWidth: 1, borderColor: "#E5EBF5" },
+  resultCard: {
+    backgroundColor: "#FFFFFF", borderRadius: 22,
+    padding: 20, borderWidth: 1, borderColor: "#E5EBF5"
+  },
   resultLabel: { color: "#8290A4", fontWeight: "800", fontSize: 11 },
-  resultValue: { color: "#16365F", fontSize: 19, fontWeight: "700", marginVertical: 18 },
-  priceCard: { backgroundColor: "#FFFFFF", borderRadius: 16, padding: 18, marginBottom: 10, borderWidth: 1, borderColor: "#E5EBF5" },
+  resultValue: {
+    color: "#16365F", fontSize: 19,
+    fontWeight: "700", marginVertical: 18
+  },
+  priceCard: {
+    backgroundColor: "#FFFFFF", borderRadius: 16,
+    padding: 18, marginBottom: 10,
+    borderWidth: 1, borderColor: "#E5EBF5"
+  },
   price: { color: "#174A9C", fontWeight: "900", fontSize: 22 },
   muted: { color: "#7B8799", marginTop: 4 },
   notice: { color: "#69788E", fontSize: 12, lineHeight: 19, marginTop: 12 }
