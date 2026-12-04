@@ -392,13 +392,17 @@ export default function App() {
           devanagari = await extractTextFromImage(uri, {
             script: TextRecognitionScript.DEVANAGARI
           });
-        } catch (e) {}
+        } catch (e) {
+  console.error("Hindi OCR error:", e);
+}
 
         try {
           latin = await extractTextFromImage(uri, {
             script: TextRecognitionScript.LATIN
           });
-        } catch (e) {}
+        } catch (e) {
+  console.error("English OCR error:", e);
+}
 
         const pageText = [...(devanagari || []), ...(latin || [])]
           .map(x => typeof x === "string" ? x : String(x?.text || ""))
