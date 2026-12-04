@@ -1,3 +1,5 @@
+
+
 name: ScanPro APK Build
 
 on:
@@ -32,15 +34,15 @@ jobs:
       - name: Generate Android Project
         run: npx expo prebuild --platform android --non-interactive
 
-      - name: Build Debug APK
+      - name: Build Release APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
 
-      - name: Upload ScanPro APK
+      - name: Upload ScanPro Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: ScanPro-Test-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: ScanPro-Release-APK
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
