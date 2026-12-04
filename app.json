@@ -2,6 +2,7 @@
   "expo": {
     "name": "ScanPro",
     "slug": "scanpro",
+    "icon": "./assets/a_clean_modern_app_icon_graphic_on_a_white_backgr.png",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
