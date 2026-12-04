@@ -1,4 +1,5 @@
 
+
 {
   "name": "scanpro",
   "version": "1.0.0",
@@ -21,10 +22,10 @@
     "react": "19.1.0",
     "react-native": "0.81.4",
     "expo-clipboard": "~8.0.0",
-    "expo-print": "~15.0.7"
+    "expo-print": "~15.0.7",
+    "react-native-google-mobile-ads": "16.4.0"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2"
   }
 }
-
