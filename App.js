@@ -1,9 +1,8 @@
 
-
 import React, { useEffect, useRef, useState } from "react";
 import {
   Alert, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text,
-  TouchableOpacity, View, Linking, Share
+  TouchableOpacity, View, Linking, Share, Modal, TextInput
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { CameraView, Camera } from "expo-camera";
@@ -11,6 +10,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import * as Clipboard from "expo-clipboard";
+import * as Print from "expo-print";
 
 const HISTORY_KEY = "scanpro.history.v1";
 const PREMIUM_KEY = "scanpro.premium.v1";
@@ -23,6 +23,15 @@ const FORMATS = [
 const isWebLink = (value) => /^https?:\/\/\S+/i.test(value || "");
 const dateLabel = (value) => new Date(value).toLocaleString();
 
+const escapeHtml = (value) =>
+  String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  }[char]));
+
 export default function App() {
   const [screen, setScreen] = useState("home");
   const [permission, setPermission] = useState(null);
@@ -31,6 +40,9 @@ export default function App() {
   const [lastResult, setLastResult] = useState(null);
   const [bulkMode, setBulkMode] = useState(false);
   const [language, setLanguage] = useState("en");
+  const [pdfModal, setPdfModal] = useState(false);
+  const [pdfName, setPdfName] = useState("");
+  const [pdfItems, setPdfItems] = useState([]);
   const lastScanRef = useRef({ value: "", at: 0 });
 
   const hi = language === "hi";
@@ -162,6 +174,216 @@ export default function App() {
     } catch (error) {
       Alert.alert(
         t("Share failed", "शेयर नहीं हुआ"),
+        String(error?.message || error)
+      );
+    }
+  };
+
+  // PDF: एक या कई स्कैन के लिए PDF नाम माँगें
+  const startPdf = (items) => {
+    if (!items || items.length === 0) {
+      Alert.alert(
+        t("No scans", "कोई स्कैन नहीं"),
+        t("There are no scan results to export.", "PDF बनाने के लिए कोई स्कैन उपलब्ध नहीं है।")
+      );
+      return;
+    }
+
+    setPdfItems(items);
+    setPdfName(
+      items.length === 1
+        ? `scanpro-${Date.now()}`
+        : `scanpro-history-${Date.now()}`
+    );
+    setPdfModal(true);
+  };
+
+  // PDF: HTML बनाकर PDF फाइल तैयार करें
+  const createPdf = async () => {
+    const cleanName = pdfName.trim().replace(/[\\/:*?"<>|]/g, "-");
+
+    if (!cleanName) {
+      Alert.alert(
+        t("Enter PDF name", "PDF का नाम लिखें"),
+        t("Please enter a file name.", "कृपया PDF का नाम लिखें।")
+      );
+      return;
+    }
+
+    try {
+      const rows = pdfItems.map((item, index) => `
+        <section class="item">
+          <div class="number">${index + 1}</div>
+          <div class="type">${escapeHtml(String(item.type || "unknown").toUpperCase())}</div>
+          <div class="date">${escapeHtml(dateLabel(item.createdAt))}</div>
+          <div class="value">${escapeHtml(item.value)}</div>
+        </section>
+      `).join("");
+
+      const title = t("ScanPro Scan Report", "ScanPro स्कैन रिपोर्ट");
+      const total = t("Total scans", "कुल स्कैन");
+
+      const html = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1" />
+          <style>
+            body {
+              font-family: Arial, "Noto Sans Devanagari", sans-serif;
+              padding: 24px;
+              color: #18345E;
+            }
+            h1 {
+              color: #174A9C;
+              font-size: 24px;
+              margin-bottom: 8px;
+            }
+            .summary {
+              color: #68768D;
+              margin-bottom: 22px;
+              font-size: 13px;
+            }
+            .item {
+              border: 1px solid #DCE5F2;
+              border-radius: 10px;
+              padding: 14px;
+              margin-bottom: 12px;
+              page-break-inside: avoid;
+            }
+            .number {
+              color: #174A9C;
+              font-weight: bold;
+              font-size: 13px;
+            }
+            .type {
+              font-size: 11px;
+              font-weight: bold;
+              color: #68768D;
+              margin-top: 6px;
+            }
+            .date {
+              font-size: 10px;
+              color: #8190A5;
+              margin-top: 4px;
+            }
+            .value {
+              font-size: 14px;
+              margin-top: 12px;
+              line-height: 1.6;
+              overflow-wrap: anywhere;
+              white-space: pre-wrap;
+            }
+            footer {
+              margin-top: 24px;
+              color: #8190A5;
+              font-size: 10px;
+              text-align: center;
+            }
+          </style>
+        </head>
+        <body>
+          <h1>${escapeHtml(title)}</h1>
+          <div class="summary">${escapeHtml(total)}: ${pdfItems.length}</div>
+          ${rows}
+          <footer>Generated by ScanPro</footer>
+        </body>
+        </html>
+      `;
+
+      const result = await Print.printToFileAsync({ html });
+
+      setPdfModal(false);
+
+      Alert.alert(
+        t("PDF ready", "PDF तैयार है"),
+        t("Your PDF has been created. Choose what to do next.", "आपकी PDF बन गई है। अब चुनें कि क्या करना है।"),
+        [
+          {
+            text: t("Share PDF", "PDF शेयर करें"),
+            onPress: async () => {
+              try {
+                if (await Sharing.isAvailableAsync()) {
+                  await Sharing.shareAsync(result.uri, {
+                    mimeType: "application/pdf",
+                    dialogTitle: t("Share PDF", "PDF शेयर करें"),
+                    UTI: "com.adobe.pdf"
+                  });
+                } else {
+                  Alert.alert(
+                    t("Sharing unavailable", "शेयर सुविधा उपलब्ध नहीं"),
+                    result.uri
+                  );
+                }
+              } catch (error) {
+                Alert.alert(
+                  t("Share failed", "शेयर नहीं हुआ"),
+                  String(error?.message || error)
+                );
+              }
+            }
+          },
+          {
+            text: t("Save to phone", "फोन में सेव करें"),
+            onPress: () => savePdfToPhone(result.uri, cleanName)
+          },
+          {
+            text: t("Close", "बंद करें"),
+            style: "cancel"
+          }
+        ]
+      );
+    } catch (error) {
+      setPdfModal(false);
+      Alert.alert(
+        t("PDF creation failed", "PDF नहीं बन सकी"),
+        String(error?.message || error)
+      );
+    }
+  };
+
+  // PDF: Android में चुने हुए फोल्डर में सेव करें
+  const savePdfToPhone = async (sourceUri, fileName) => {
+    try {
+      const SAF = FileSystem.StorageAccessFramework;
+
+      if (!SAF) {
+        throw new Error("Android folder saving is not available on this device.");
+      }
+
+      const permissionResult =
+        await SAF.requestDirectoryPermissionsAsync();
+
+      if (!permissionResult.granted) {
+        Alert.alert(
+          t("Permission not granted", "अनुमति नहीं मिली"),
+          t("Choose a folder to save your PDF.", "PDF सेव करने के लिए फोल्डर चुनें।")
+        );
+        return;
+      }
+
+      const base64 = await FileSystem.readAsStringAsync(sourceUri, {
+        encoding: FileSystem.EncodingType.Base64
+      });
+
+      const destinationUri = await SAF.createFileAsync(
+        permissionResult.directoryUri,
+        `${fileName}.pdf`,
+        "application/pdf"
+      );
+
+      await SAF.writeAsStringAsync(destinationUri, base64, {
+        encoding: FileSystem.EncodingType.Base64
+      });
+
+      Alert.alert(
+        t("PDF saved", "PDF सेव हो गई"),
+        t("Your PDF has been saved in the selected folder.", "आपकी PDF चुने हुए फोल्डर में सेव हो गई है।")
+      );
+    } catch (error) {
+      Alert.alert(
+        t("Save failed", "सेव नहीं हुआ"),
         String(error?.message || error)
       );
     }
@@ -395,6 +617,17 @@ export default function App() {
               </TouchableOpacity>
             </View>
 
+            {history.length > 0 && (
+              <TouchableOpacity
+                style={styles.pdfAllBtn}
+                onPress={() => startPdf(history)}
+              >
+                <Text style={styles.pdfAllText}>
+                  {t("Create PDF of all scans", "सभी स्कैन की PDF बनाएँ")}
+                </Text>
+              </TouchableOpacity>
+            )}
+
             {history.length === 0 ? (
               <Text style={styles.empty}>
                 {t("No scans yet.", "अभी कोई स्कैन नहीं है।")}
@@ -413,6 +646,9 @@ export default function App() {
                   </TouchableOpacity>
                   <TouchableOpacity onPress={() => shareResult(item.value)}>
                     <Text style={styles.link}>{t("Share", "शेयर")}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => startPdf([item])}>
+                    <Text style={styles.link}>{t("PDF", "PDF")}</Text>
                   </TouchableOpacity>
                   {isWebLink(item.value) && (
                     <TouchableOpacity onPress={() => openResult(item.value)}>
@@ -445,6 +681,15 @@ export default function App() {
                   onPress={() => shareResult(lastResult.value)}
                 />
               </View>
+
+              <TouchableOpacity
+                style={styles.pdfAllBtn}
+                onPress={() => startPdf([lastResult])}
+              >
+                <Text style={styles.pdfAllText}>
+                  {t("Create PDF", "PDF बनाएँ")}
+                </Text>
+              </TouchableOpacity>
 
               {isWebLink(lastResult.value) && (
                 <TouchableOpacity
@@ -506,6 +751,53 @@ export default function App() {
           </>}
         </ScrollView>
       )}
+
+      <Modal
+        visible={pdfModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPdfModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.pdfModalCard}>
+            <Text style={styles.pdfModalTitle}>
+              {t("Create PDF", "PDF बनाएँ")}
+            </Text>
+            <Text style={styles.pdfModalSub}>
+              {t(
+                `${pdfItems.length} scan(s) will be added to this PDF.`,
+                `इस PDF में ${pdfItems.length} स्कैन जोड़े जाएँगे।`
+              )}
+            </Text>
+            <TextInput
+              style={styles.pdfInput}
+              value={pdfName}
+              onChangeText={setPdfName}
+              placeholder={t("Enter PDF file name", "PDF फाइल का नाम लिखें")}
+              autoCapitalize="none"
+              selectTextOnFocus
+            />
+            <View style={styles.pdfModalActions}>
+              <TouchableOpacity
+                style={styles.pdfCancelBtn}
+                onPress={() => setPdfModal(false)}
+              >
+                <Text style={styles.pdfCancelText}>
+                  {t("Cancel", "रद्द करें")}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.pdfCreateBtn}
+                onPress={createPdf}
+              >
+                <Text style={styles.pdfCreateText}>
+                  {t("Create PDF", "PDF बनाएँ")}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -620,5 +912,64 @@ const styles = StyleSheet.create({
   },
   price: { color: "#174A9C", fontWeight: "900", fontSize: 22 },
   muted: { color: "#7B8799", marginTop: 4 },
-  notice: { color: "#69788E", fontSize: 12, lineHeight: 19, marginTop: 12 }
+  notice: { color: "#69788E", fontSize: 12, lineHeight: 19, marginTop: 12 },
+
+  // PDF styles
+  pdfAllBtn: {
+    backgroundColor: "#174A9C",
+    borderRadius: 14,
+    padding: 14,
+    alignItems: "center",
+    marginBottom: 14
+  },
+  pdfAllText: { color: "#FFFFFF", fontWeight: "800", fontSize: 14 },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    padding: 22
+  },
+  pdfModalCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    padding: 20
+  },
+  pdfModalTitle: {
+    color: "#17345F",
+    fontSize: 21,
+    fontWeight: "900"
+  },
+  pdfModalSub: {
+    color: "#78859A",
+    fontSize: 13,
+    marginTop: 8,
+    marginBottom: 16
+  },
+  pdfInput: {
+    borderWidth: 1,
+    borderColor: "#DCE5F2",
+    borderRadius: 12,
+    padding: 13,
+    color: "#17345F",
+    fontSize: 15
+  },
+  pdfModalActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 10,
+    marginTop: 18
+  },
+  pdfCancelBtn: {
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: "#E5EDFC"
+  },
+  pdfCancelText: { color: "#174A9C", fontWeight: "800" },
+  pdfCreateBtn: {
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: "#174A9C"
+  },
+  pdfCreateText: { color: "#FFFFFF", fontWeight: "800" }
 });
+
