@@ -9,6 +9,8 @@
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "android": {
+     "doctor": "expo doctor",
+"postinstall": "node scripts/fix-expo-text-extractor.js"
       "package": "com.scanpro.global",
       "versionCode": 1,
       "permissions": [
