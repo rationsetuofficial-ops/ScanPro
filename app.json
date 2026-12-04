@@ -30,6 +30,14 @@
         }
       ],
       [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0B1F4D",
+          "image": "./assets/a_clean_modern_app_icon_graphic_on_a_white_backgr.png",
+          "imageWidth": 180
+        }
+      ],
+      [
         "react-native-google-mobile-ads",
         {
           "androidAppId": "ca-app-pub-9439724074086822~3153092467"
