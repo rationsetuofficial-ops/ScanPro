@@ -1,3 +1,4 @@
+
 {
   "expo": {
     "name": "ScanPro",
@@ -27,6 +28,12 @@
         {
           "photosPermission": "Choose an image to scan a QR code or barcode."
         }
+      ],
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-9439724074086822~3153092467"
+        }
       ]
     ],
     "extra": {
@@ -34,8 +41,9 @@
         "monthlyProductId": "scanpro_premium_monthly",
         "yearlyProductId": "scanpro_premium_yearly",
         "lifetimeProductId": "scanpro_premium_lifetime",
-        "admobAppId": "REPLACE_WITH_ADMOB_APP_ID"
+        "admobAppId": "ca-app-pub-9439724074086822~3153092467"
       }
     }
   }
 }
+
