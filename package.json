@@ -9,7 +9,8 @@
     "start": "expo start",
     "android": "expo run:android",
     "prebuild": "expo prebuild",
-    "doctor": "expo doctor"
+    "doctor": "expo doctor",
+    "postinstall": "node scripts/fix-expo-text-extractor.js"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
