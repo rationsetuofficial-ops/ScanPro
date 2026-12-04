@@ -1,4 +1,5 @@
 
+
 const fs = require("fs");
 const path = require("path");
 
@@ -23,61 +24,51 @@ if (!fs.existsSync(filePath)) {
 }
 
 let source = fs.readFileSync(filePath, "utf8");
+let changed = false;
 
-if (
+const lifecycleApplied =
   source.includes("OnDestroy {") &&
-  source.includes("latinRecognizerDelegate")
-) {
-  console.log("OCR lifecycle fix already applied.");
-  process.exit(0);
-}
+  source.includes("latinRecognizerDelegate");
 
-const names = [
-  "latinRecognizer",
-  "chineseRecognizer",
-  "devanagariRecognizer",
-  "japaneseRecognizer",
-  "koreanRecognizer"
-];
+if (!lifecycleApplied) {
+  const lazyPattern =
+    /  private val (latinRecognizer|chineseRecognizer|devanagariRecognizer|japaneseRecognizer|koreanRecognizer) by lazy \{([\s\S]*?)\n  \}/g;
 
-let converted = 0;
+  let converted = 0;
 
-const lazyPattern =
-  /  private val (latinRecognizer|chineseRecognizer|devanagariRecognizer|japaneseRecognizer|koreanRecognizer) by lazy \{([\s\S]*?)\n  \}/g;
+  source = source.replace(lazyPattern, (match, name, body) => {
+    converted++;
 
-source = source.replace(lazyPattern, (match, name, body) => {
-  converted++;
+    return (
+      `  private val ${name}Delegate = lazy {${body}\n  }\n` +
+      `  private val ${name} by ${name}Delegate`
+    );
+  });
 
-  return (
-    `  private val ${name}Delegate = lazy {${body}\n  }\n` +
-    `  private val ${name} by ${name}Delegate`
-  );
-});
+  if (converted !== 5) {
+    throw new Error(
+      `Expected 5 recognizers, found ${converted}. No file saved.`
+    );
+  }
 
-if (converted !== 5) {
-  throw new Error(
-    `Expected 5 recognizers, found ${converted}. No file saved.`
-  );
-}
+  const oldLifecycle =
+    /\n  \/\*\*\n   \* Clean up recognizers when the module is destroyed\.\n   \*\/\n  override fun onDestroy\(\) \{[\s\S]*?\n  \}\n(?=\})/;
 
-const oldLifecycle =
-  /\n  \/\*\*\n   \* Clean up recognizers when the module is destroyed\.\n   \*\/\n  override fun onDestroy\(\) \{[\s\S]*?\n  \}\n(?=\})/;
+  if (!oldLifecycle.test(source)) {
+    throw new Error(
+      "Original onDestroy method not found. No file saved."
+    );
+  }
 
-if (!oldLifecycle.test(source)) {
-  throw new Error(
-    "Original onDestroy method not found. No file saved."
-  );
-}
+  source = source.replace(oldLifecycle, "\n");
 
-source = source.replace(oldLifecycle, "\n");
+  const marker = '    Name("ExpoTextExtractor")';
 
-const marker = '    Name("ExpoTextExtractor")';
+  if (!source.includes(marker)) {
+    throw new Error("Expo module definition not found.");
+  }
 
-if (!source.includes(marker)) {
-  throw new Error("Expo module definition not found.");
-}
-
-const destroyBlock = `
+  const destroyBlock = `
     OnDestroy {
       if (latinRecognizerDelegate.isInitialized()) {
         runCatching { latinRecognizerDelegate.value.close() }
@@ -97,8 +88,40 @@ const destroyBlock = `
     }
 `;
 
-source = source.replace(marker, marker + destroyBlock);
+  source = source.replace(marker, marker + destroyBlock);
+  changed = true;
+}
 
-fs.writeFileSync(filePath, source, "utf8");
+if (!source.includes('uriString.startsWith("file://")')) {
+  const oldUriPattern =
+    /val uri = if \(uriString\.startsWith\("content:\/\/"\)\) \{\s*Uri\.parse\(uriString\)\s*\} else \{\s*val file = File\(uriString\)\s*if \(!file\.exists\(\)\) \{\s*throw Exception\("File not found: \$uriString"\)\s*\}\s*Uri\.fromFile\(file\)\s*\}/;
 
-console.log("OCR lifecycle fix applied successfully.");
+  const newUriBlock = `val uri = if (
+          uriString.startsWith("content://") ||
+          uriString.startsWith("file://")
+        ) {
+          Uri.parse(uriString)
+        } else {
+          val file = File(uriString)
+          if (!file.exists()) {
+            throw Exception("File not found: $uriString")
+          }
+          Uri.fromFile(file)
+        }`;
+
+  if (!oldUriPattern.test(source)) {
+    throw new Error(
+      "Original URI code not found. No file saved."
+    );
+  }
+
+  source = source.replace(oldUriPattern, newUriBlock);
+  changed = true;
+}
+
+if (changed) {
+  fs.writeFileSync(filePath, source, "utf8");
+  console.log("OCR lifecycle and URI fixes applied successfully.");
+} else {
+  console.log("OCR lifecycle and URI fixes already applied.");
+}
