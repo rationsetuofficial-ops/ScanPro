@@ -692,9 +692,18 @@ export default function App() {
                 <Text style={styles.historyValue}>{item.name}</Text>
                 <Text style={styles.historyType}>{dateLabel(item.createdAt)}</Text>
                 <View style={styles.row}>
-                  <TouchableOpacity onPress={() => openPdf(item)}><Text style={styles.link}>{t("Open / Share", "खोलें / शेयर")}</Text></TouchableOpacity>
-                  <TouchableOpacity onPress={() => deletePdf(item)}><Text style={styles.danger}>{t("Delete", "डिलीट")}</Text></TouchableOpacity>
-                </View>
+               <TouchableOpacity onPress={() => openPdf(item)}>
+  <Text style={styles.link}>{t("Open", "खोलें")}</Text>
+</TouchableOpacity>
+
+<TouchableOpacity onPress={() => sharePdf(item)}>
+  <Text style={styles.link}>{t("Share", "शेयर")}</Text>
+</TouchableOpacity>
+
+<TouchableOpacity onPress={() => deletePdf(item)}>
+  <Text style={styles.danger}>{t("Delete", "डिलीट")}</Text>
+</TouchableOpacity> 
+              </View>
               </View>
             ))}
           </>}
