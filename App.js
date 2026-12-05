@@ -297,10 +297,17 @@ export default function App() {
     }
   };
 
-  const openPdf = async item => {
+    const openPdf = async item => {
     try {
       const contentUri = await FileSystem.getContentUriAsync(item.uri);
-      await Linking.openURL(contentUri);
+      await IntentLauncher.startActivityAsync(
+        "android.intent.action.VIEW",
+        {
+          data: contentUri,
+          type: "application/pdf",
+          flags: 1
+        }
+      );
     } catch (e) {
       Alert.alert(
         t("Cannot open PDF", "PDF नहीं खुली"),
