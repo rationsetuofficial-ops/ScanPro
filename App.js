@@ -316,6 +316,18 @@ export default function App() {
       );
     }
   };
+    const sharePdf = async item => {
+    try {
+      await Sharing.shareAsync(item.uri, {
+        mimeType: "application/pdf"
+      });
+    } catch (e) {
+      Alert.alert(
+        t("Cannot share PDF", "PDF शेयर नहीं हुई"),
+        String(e?.message || e)
+      );
+    }
+  };
   const deletePdf = item => Alert.alert(
     t("Delete PDF?", "PDF डिलीट करें?"),
     item.name,
