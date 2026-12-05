@@ -18,7 +18,47 @@ const filePath = path.join(
   "textextractor",
   "ExpoTextExtractorModule.kt"
 );
+const gradlePath = path.join(
+  __dirname,
+  "..",
+  "node_modules",
+  "@zhanziyang",
+  "expo-text-extractor",
+  "android",
+  "build.gradle"
+);
 
+if (!fs.existsSync(gradlePath)) {
+  throw new Error("OCR Android build.gradle not found.");
+}
+
+let gradleSource = fs.readFileSync(gradlePath, "utf8");
+
+const replacements = [
+  [
+    "com.google.android.gms:play-services-mlkit-text-recognition:19.0.1",
+    "com.google.mlkit:text-recognition:16.0.1"
+  ],
+  [
+    "com.google.android.gms:play-services-mlkit-text-recognition-devanagari:16.0.1",
+    "com.google.mlkit:text-recognition-devanagari:16.0.1"
+  ]
+];
+
+let gradleChanged = false;
+
+for (const [oldDep, newDep] of replacements) {
+  if (gradleSource.includes(oldDep)) {
+    gradleSource = gradleSource.replace(oldDep, newDep);
+    gradleChanged = true;
+  } else if (!gradleSource.includes(newDep)) {
+    throw new Error("OCR dependency not found: " + oldDep);
+  }
+}
+
+if (gradleChanged) {
+  fs.writeFileSync(gradlePath, gradleSource, "utf8");
+}
 if (!fs.existsSync(filePath)) {
   throw new Error("OCR Kotlin source file not found.");
 }
