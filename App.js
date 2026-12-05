@@ -299,16 +299,15 @@ export default function App() {
 
   const openPdf = async item => {
     try {
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(item.uri, { mimeType: "application/pdf" });
-      } else {
-        Alert.alert(item.name, item.uri);
-      }
+      const contentUri = await FileSystem.getContentUriAsync(item.uri);
+      await Linking.openURL(contentUri);
     } catch (e) {
-      Alert.alert(t("Cannot open PDF", "PDF नहीं खुली"), String(e?.message || e));
+      Alert.alert(
+        t("Cannot open PDF", "PDF नहीं खुली"),
+        String(e?.message || e)
+      );
     }
   };
-
   const deletePdf = item => Alert.alert(
     t("Delete PDF?", "PDF डिलीट करें?"),
     item.name,
